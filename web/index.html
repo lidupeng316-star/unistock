@@ -1707,6 +1707,14 @@ html[data-theme="dark"] .brand.exit-final .brand-word .s{color:#fc72ff}
           <input type="checkbox" id="enLv"><span class="fl">四低分位·5年</span>
           <span class="fi">PE≤<input type="number" id="fLvPe" step="1"> PB≤<input type="number" id="fLvPb" step="1"> PS≤<input type="number" id="fLvPs" step="1"> 价≤<input type="number" id="fLvPr" step="1"></span>
         </div>
+        <div class="frow seclive" data-row="lv2">
+          <span class="fl">市值与现金流</span>
+          <span class="fi">市值≤<input type="number" id="fLvMc" step="10">亿 PE <input type="number" id="fLvPeLo" step="1">–<input type="number" id="fLvPeHi" step="1"> FCF收益率≥<input type="number" id="fLvFcfy" step="0.5">%</span>
+        </div>
+        <div class="frow seclive" data-row="crowd">
+          <span class="fl">拥挤日门</span>
+          <span class="fi">当日入选≥<input type="number" id="fLvCrowd" step="1">只才算出信号</span>
+        </div>
         <div class="fsec secbt">回测设置</div>
         <div class="frow secbt" data-row="limitup">
           <input type="checkbox" id="enLimitup"><span class="fl">只显示涨停</span>
@@ -2607,8 +2615,10 @@ async function loadLvHome(){
   const upEl = $("#upstamp");
   if(upEl){
     const total = ((LV && LV.rows) || []).length;
+    const crowdMin = parseInt(liveSet.fLvCrowd, 10) || 20;
     upEl.textContent = LV && LV.asof
-      ? "低估值数据 " + LV.asof + " · 备选 " + total + " 只 · 命中 " + rows.length + " 只"
+      ? "低估值数据 " + LV.asof + " · 备选 " + total + " 只 · 命中 " + rows.length + " 只 · "
+        + (rows.length >= crowdMin ? "拥挤日达成（≥" + crowdMin + " 只），出信号" : "未达拥挤日（<" + crowdMin + " 只），不出信号")
       : "";
   }
   if(!rows.length){
@@ -4010,11 +4020,11 @@ function _drawValuation(r, rows){
 /* 交互 */
 /* 策略设置（实盘/回测两套分开）：
    实盘 = 低估值四分位设置，存 lv_filters_v1；回测 = 只显示涨停，存 bt_filters_v1。 */
-const LV_FKEYS = ["fLvPe","fLvPb","fLvPs","fLvPr"];
+const LV_FKEYS = ["fLvPe","fLvPb","fLvPs","fLvPr","fLvMc","fLvPeLo","fLvPeHi","fLvFcfy","fLvCrowd"];
 const LV_ENKEYS = ["enLv"];
-const LV_DEF = {fLvPe:"20", fLvPb:"20", fLvPs:"20", fLvPr:"20", enLv:true};
+const LV_DEF = {fLvPe:"6", fLvPb:"22", fLvPs:"2", fLvPr:"25", fLvMc:"100", fLvPeLo:"3", fLvPeHi:"30", fLvFcfy:"3", fLvCrowd:"20", enLv:true};
 const BT_DEF = {enLimitup:true};
-const FPARAM = {fLvPe:"lv_pe_max", fLvPb:"lv_pb_max", fLvPs:"lv_ps_max", fLvPr:"lv_pr_max"};
+const FPARAM = {fLvPe:"lv_pe_max", fLvPb:"lv_pb_max", fLvPs:"lv_ps_max", fLvPr:"lv_pr_max", fLvMc:"lv_mc_max", fLvPeLo:"lv_pe_lo", fLvPeHi:"lv_pe_hi", fLvFcfy:"lv_fcfy_min", fLvCrowd:"lv_crowd_min"};
 const E2P = {enLv:"en_lv", enLimitup:"en_limitup"};
 let liveSet = Object.assign({}, LV_DEF);
 let btSet = Object.assign({}, BT_DEF);
@@ -5288,12 +5298,19 @@ function lvFiltered(){
   const p = lvParams();
   const num = v => (v===""||v==null||isNaN(+v)) ? null : +v;
   const peM = num(p.lv_pe_max), pbM = num(p.lv_pb_max), psM = num(p.lv_ps_max), prM = num(p.lv_pr_max);
+  const mcM = num(p.lv_mc_max), peLo = num(p.lv_pe_lo), peHi = num(p.lv_pe_hi), fcfyM = num(p.lv_fcfy_min);
   return ((LV && LV.rows) || []).filter(r=>{
     if(p.en_lv){
       if(peM!=null && !(r.pep!=null && r.pep <= peM)) return false;
       if(pbM!=null && !(r.pbp!=null && r.pbp <= pbM)) return false;
       if(psM!=null && !(r.psp!=null && r.psp <= psM)) return false;
       if(prM!=null && !(r.pp!=null && r.pp <= prM)) return false;
+      if(mcM!=null && !(r.mc!=null && r.mc <= mcM)) return false;
+      if(peLo!=null && !(r.pe!=null && r.pe >= peLo)) return false;
+      if(peHi!=null && !(r.pe!=null && r.pe <= peHi)) return false;
+      if(!(r.fcf!=null && r.fcf > 0)) return false;
+      if(fcfyM!=null && !(r.mc!=null && r.mc > 0 && r.fcf/r.mc*100 >= fcfyM)) return false;
+      if(/^68[89]/.test(String(r.symbol||""))) return false;
     }
     return true;
   }).sort((a,b)=> Math.max(a.pep,a.pbp,a.psp,a.pp) - Math.max(b.pep,b.pbp,b.psp,b.pp));
@@ -5916,7 +5933,7 @@ new ResizeObserver(()=>applyWidths()).observe(document.querySelector(".tablewrap
 /* 版本自检：发现新版只排队——刷新按钮亮红点，用户点了才重载应用，
    绝不自动刷新（自动重载会把回测等进行中的页面直接弹掉） */
 (function(){
-  var PAGE_VER = 1;
+  var PAGE_VER = 2;
   function check(){
     fetch("/api/health?vc=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(d){
       if(d && d.ver > PAGE_VER){

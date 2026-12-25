@@ -215,6 +215,13 @@ def main() -> int:
         syms = syms[:args.limit]
     print(f"共 {len(syms)} 只，开始生成截面（缓存目录 {CACHE}）", flush=True)
 
+    print("拉取最新年报自由现金流…", flush=True)
+    try:
+        fcf_map = P.cn_fcf_annual()
+    except Exception:
+        fcf_map = {}
+    print(f"FCF 覆盖 {len(fcf_map)} 只", flush=True)
+
     rows, ok, err = [], 0, 0
     t0 = time.time()
 
@@ -233,6 +240,9 @@ def main() -> int:
             sym, row, st = f.result()
             if row:
                 row["name"] = names.get(sym, sym)
+                _f = fcf_map.get(sym)
+                if _f is not None:
+                    row["fcf"] = round(_f["fcf"] / 1e8, 2)  # 元 -> 亿元
                 rows.append(row)
                 ok += 1
             elif st.startswith("ERR"):
@@ -247,10 +257,14 @@ def main() -> int:
     asof = max(r["asof"] for r in rows)
     db.replace_lv_rows(rows, idx_r60=fetch_idx_r60())
     hit = [r for r in rows
-           if r["pep"] <= 20 and r["pbp"] <= 20 and r["psp"] <= 20
-           and r["pp"] <= 20]
+           if r["pep"] <= 6 and r["pbp"] <= 22 and r["psp"] <= 2
+           and r["pp"] <= 25 and r["mc"] is not None and r["mc"] <= 100
+           and r["pe"] is not None and 3 <= r["pe"] <= 30
+           and r["fcf"] is not None and r["fcf"] > 0
+           and r["mc"] > 0 and r["fcf"] / r["mc"] * 100 >= 3
+           and not str(r["symbol"]).startswith(("688", "689"))]
     print(f"完成：截面 {len(rows)} 只（asof {asof}），错误 {err}，"
-          f"四分位均 ≤20 命中 {len(hit)} 只，用时 {time.time() - t0:.0f}s",
+          f"公开版默认口径命中 {len(hit)} 只，用时 {time.time() - t0:.0f}s",
           flush=True)
     return 0
 

@@ -1,5 +1,5 @@
 /* UniShare 离线外壳：只缓存页面与图标，API 永远走网络 */
-const CACHE = "unishare-v1";
+const CACHE = "unishare-v2";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
